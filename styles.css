@@ -17,6 +17,7 @@ body {
 a {
   font-weight: bold;
   text-decoration: underline;
+  color:black;
 }
 .title {
   font-weight: bold;
