@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="stylesheet" href="../styles.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hoop Shot Basketball Game</title>
+<style>
+  :root { --navy:#102033; --panel:#172b42; --orange:#ff9d42; --cream:#f7f2e9; --muted:#b5c1cd; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; padding:26px 16px; display:grid; place-items:center; background:radial-gradient(ellipse at top,#28445f,#101a28 72%); color:var(--cream); font-family:"Courier New", Courier, monospace; }
+  .app { width:min(100%,980px); }
+  header { display:flex; justify-content:space-between; align-items:end; gap:16px; margin-bottom:16px; }
+  .eyebrow { margin:0 0 5px; color:var(--orange); font-size:.72rem; font-weight:800; letter-spacing:.18em; text-transform:uppercase; }
+  h1 { margin:0; font-size:clamp(1.7rem,4vw,2.5rem); }
+  .best { color:var(--muted); font-size:.9rem; white-space:nowrap; }
+  .best strong { color:var(--cream); }
+  .game { overflow:hidden; border:1px solid rgba(255,255,255,.13); border-radius:18px; background:var(--panel); box-shadow:0 22px 65px #0005; }
+  canvas { display:block; width:100%; height:auto; aspect-ratio:900 / 440; background:#bb7544; }
+  .hud { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:13px 18px; background:#102033; text-align:center; }
+  .stat span { display:block; color:var(--muted); font-size:.7rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+  .stat strong { display:block; margin-top:3px; font-size:1.35rem; font-variant-numeric:tabular-nums; }
+  .controls { display:grid; grid-template-columns:1fr 1fr auto; align-items:end; gap:18px; padding:20px; }
+  .slider-group label { display:flex; justify-content:space-between; gap:10px; margin-bottom:9px; font-size:.9rem; font-weight:700; }
+  output { color:var(--orange); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--orange); }
+  .buttons { display:flex; gap:8px; }
+  button { min-height:42px; padding:0 17px; border:1px solid rgba(255,255,255,.16); border-radius:10px; color:var(--cream); background:#243d58; font-weight:800; cursor:pointer; }
+  button:hover:not(:disabled) { filter:brightness(1.13); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { border-color:var(--orange); color:#1b2734; background:var(--orange); }
+  .message { min-height:25px; margin:0; padding:0 20px 17px; color:var(--muted); text-align:center; font-size:.93rem; }
+  @media(max-width:650px) { body{padding:18px 10px}.controls{grid-template-columns:1fr 1fr}.buttons{grid-column:1/-1;justify-content:center}.buttons button{flex:1}.best{font-size:.78rem} }
+</style>
+</head>
+<body>
+  <nav class="site-nav">
+    <a href="../index.html">Home</a> |
+    <a href="about.html">About</a> |
+    <a href="fun-experiences.html">Fun Experiences</a> |
+    <a href="tableau.html">Officer Jobs Chart</a> |
+    <a href="#">Basketball Game</a> |
+    <a href="../resume/about.html">Resume</a>
+  </nav>
+<main class="app">
+  <header>
+    <div><p class="eyebrow">45-second challenge</p><h1>Hoop Shot</h1></div>
+    <div class="best">Best: <strong id="best">0</strong></div>
+  </header>
+  <section class="game" aria-label="Basketball shooting game">
+    <canvas id="court" width="900" height="440" aria-label="Basketball court and hoop"></canvas>
+    <div class="hud">
+      <div class="stat"><span>Score</span><strong id="score">0</strong></div>
+      <div class="stat"><span>Time</span><strong id="time">45</strong></div>
+      <div class="stat"><span>Shots</span><strong id="shots">0</strong></div>
+    </div>
+    <div class="controls">
+      <div class="slider-group">
+        <label for="angle">Shot angle <output id="angleValue">55°</output></label>
+        <input id="angle" type="range" min="25" max="75" value="55">
+      </div>
+      <div class="slider-group">
+        <label for="power">Shot power <output id="powerValue">94%</output></label>
+        <input id="power" type="range" min="65" max="115" value="94">
+      </div>
+      <div class="buttons">
+        <button id="start" class="primary" type="button">Start game</button>
+        <button id="shoot" type="button" disabled>Shoot</button>
+      </div>
+    </div>
+    <p class="message" id="message" aria-live="polite">Set your angle and power, then start the game.</p>
+  </section>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('court');
+  const ctx = canvas.getContext('2d');
+  const angle = document.getElementById('angle');
+  const power = document.getElementById('power');
+  const ball = { x:0, y:0, vx:0, vy:0, r:13, active:false, checked:false };
+  const game = { score:0, shots:0, seconds:45, playing:false, lastTime:0, lastShotMade:false };
+  let timer = null;
+  let best = Number(localStorage.getItem('hoopShotBest') || 0);
+  document.getElementById('best').textContent = best;
+
+  const court = () => ({ w:canvas.width, h:canvas.height, rimX:canvas.width*.79, rimY:canvas.height*.36, floor:canvas.height*.86, startX:canvas.width*.12, startY:canvas.height*.81 });
+
+  function drawCourt() {
+    const {w,h,rimX,rimY,floor,startX,startY} = court();
+    const wood = ctx.createLinearGradient(0,0,0,h);
+    wood.addColorStop(0,'#d5945d'); wood.addColorStop(1,'#b86e40');
+    ctx.fillStyle=wood; ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='rgba(30,36,42,.13)';
+    for(let y=0;y<h;y+=35){ctx.fillRect(0,y,w,1)}
+    ctx.strokeStyle='rgba(255,245,220,.48)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(0,floor); ctx.lineTo(w,floor); ctx.stroke();
+    ctx.beginPath(); ctx.arc(startX,floor,155,Math.PI*1.5,Math.PI*2); ctx.stroke();
+    // Backboard and rim
+    ctx.fillStyle='#f5eee3'; ctx.fillRect(rimX+59,rimY-91,10,108);
+    ctx.strokeStyle='#fff8e9'; ctx.lineWidth=4; ctx.strokeRect(rimX+16,rimY-75,44,39);
+    ctx.strokeStyle='#ed542d'; ctx.lineWidth=8; ctx.beginPath(); ctx.moveTo(rimX-25,rimY); ctx.lineTo(rimX+52,rimY); ctx.stroke();
+    ctx.strokeStyle='rgba(255,248,233,.85)'; ctx.lineWidth=2;
+    for(let i=0;i<5;i++){const x=rimX-20+i*16;ctx.beginPath();ctx.moveTo(x,rimY+4);ctx.lineTo(rimX+4+(i-2)*7,rimY+49);ctx.stroke()}
+    // Shot guide line
+    if(game.playing && !ball.active){
+      const a=Number(angle.value)*Math.PI/180;
+      ctx.setLineDash([8,9]); ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.moveTo(startX,startY); ctx.lineTo(startX+Math.cos(a)*125,startY-Math.sin(a)*125); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // Shooter marker
+    ctx.fillStyle='#17324e'; ctx.beginPath(); ctx.arc(startX,startY+14,25,Math.PI,0); ctx.fill();
+    ctx.fillStyle='#f2c7a3'; ctx.beginPath(); ctx.arc(startX,startY-18,12,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#ff9d42'; ctx.fillRect(startX-18,startY-5,36,38);
+    // Ball
+    if(!ball.active){ball.x=startX+42;ball.y=startY-2;}
+    ctx.fillStyle='#e97824'; ctx.beginPath(); ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#713b24'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(ball.x,ball.y,ball.r*.98,-Math.PI/2,Math.PI/2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ball.x-ball.r,ball.y); ctx.quadraticCurveTo(ball.x,ball.y-5,ball.x+ball.r,ball.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ball.x,ball.y-ball.r); ctx.quadraticCurveTo(ball.x-5,ball.y,ball.x,ball.y+ball.r); ctx.stroke();
+  }
+
+  function updateLabels(){
+    document.getElementById('score').textContent=game.score;
+    document.getElementById('shots').textContent=game.shots;
+    document.getElementById('time').textContent=game.seconds;
+    document.getElementById('shoot').disabled=!game.playing||ball.active;
+  }
+
+  function finishGame(){
+    game.playing=false; clearInterval(timer); timer=null;
+    document.getElementById('start').textContent='Play again';
+    document.getElementById('shoot').disabled=true;
+    document.getElementById('message').textContent=`Time! Final score: ${game.score}. Press Play again for another round.`;
+    if(game.score>best){best=game.score;localStorage.setItem('hoopShotBest',best);document.getElementById('best').textContent=best;}
+    drawCourt(); updateLabels();
+  }
+
+  function startGame(){
+    if(game.playing) return;
+    game.score=0;game.shots=0;game.seconds=45;game.playing=true;ball.active=false;
+    document.getElementById('start').textContent='Restart';
+    document.getElementById('message').textContent='Go! Adjust the sliders between shots and sink as many as you can.';
+    updateLabels();drawCourt();
+    timer=setInterval(()=>{game.seconds--;updateLabels();if(game.seconds<=0)finishGame();},1000);
+  }
+
+  function shoot(){
+    if(!game.playing||ball.active)return;
+    const {startX,startY}=court();
+    const a=Number(angle.value)*Math.PI/180;
+    const speed=canvas.height*2.1*(Number(power.value)/100);
+    ball.x=startX+42;ball.y=startY-2;
+    ball.vx=Math.cos(a)*speed;ball.vy=-Math.sin(a)*speed;
+    ball.active=true;ball.checked=false;game.shots++;
+    document.getElementById('message').textContent='Shot in the air…';
+    updateLabels();
+  }
+
+  let previous=0;
+  function frame(timestamp){
+    const dt=Math.min((timestamp-previous)/1000,.035); previous=timestamp;
+    if(ball.active){
+      const oldX=ball.x;
+      ball.vy+=canvas.height*2.2*dt;
+      ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+      const {rimX,rimY,floor}=court();
+      if(!ball.checked && oldX<rimX && ball.x>=rimX){
+        ball.checked=true;
+        const made=Math.abs(ball.y-rimY)<canvas.height*.055;
+        if(made){game.score+=2;game.lastShotMade=true;document.getElementById('message').textContent='Swish! +2 points';updateLabels();}
+        else {game.lastShotMade=false;document.getElementById('message').textContent=ball.y<rimY?'Too high—adjust your shot.':'Too low—add a little more power or angle.';}
+      }
+      if(ball.y>floor+35||ball.x>canvas.width+40){ball.active=false;ball.checked=false;updateLabels();}
+    }
+    drawCourt();requestAnimationFrame(frame);
+  }
+
+  angle.addEventListener('input',()=>{document.getElementById('angleValue').textContent=`${angle.value}°`;drawCourt();});
+  power.addEventListener('input',()=>{document.getElementById('powerValue').textContent=`${power.value}%`;});
+  document.getElementById('start').addEventListener('click',()=>{if(timer){clearInterval(timer);timer=null;}game.playing=false;startGame();});
+  document.getElementById('shoot').addEventListener('click',shoot);
+  window.addEventListener('keydown',(e)=>{if(e.code==='Space'&&game.playing){e.preventDefault();shoot();}});
+  drawCourt();updateLabels();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
