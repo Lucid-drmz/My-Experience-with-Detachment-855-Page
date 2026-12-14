@@ -38,11 +38,11 @@ a {
   grid-column: 1 / -1;
 }
 
-.youtube-video {
+/* .youtube-video {
   position: relative;
   left: 80px;
   bottom: 80px;
-}
+} */
 .site-nav {
   display: flex;
   flex-wrap: wrap;
